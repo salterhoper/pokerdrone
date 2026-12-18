@@ -1,0 +1,21 @@
+{
+  "addr": ":8787",
+  "jwt_secret": "",
+  "database": {
+    "host": "127.0.0.1",
+    "port": 5432,
+    "user": "pocket",
+    "password": "pocket",
+    "dbname": "pocket",
+    "sslmode": "disable"
+  },
+  "llm": {
+    "provider": "anthropic",
+    "model": "claude-opus-4-8",
+    "base_url": "",
+    "api_key": ""
+  },
+  "agents": {
+    "workers": 3
+  }
+}

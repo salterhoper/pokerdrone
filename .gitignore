@@ -1,0 +1,22 @@
+# Secrets / local config
+.env
+server/config.json
+
+# Go build output
+server/pocketautopilot
+server/**/*.test
+*.out
+
+# Android
+android/.gradle/
+android/build/
+android/app/build/
+android/.idea/
+android/local.properties
+android/captures/
+*.apk
+*.keystore
+
+# OS / editor
+.DS_Store
+*.swp
