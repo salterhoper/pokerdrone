@@ -35,7 +35,7 @@ fun ConnectScreen(vm: AppViewModel, onConnected: () -> Unit) {
     val saved by vm.serverUrl.collectAsState()
     val loading by vm.loading.collectAsState()
     val error by vm.error.collectAsState()
-    var url by remember(saved) { mutableStateOf(saved.ifEmpty { "http://10.0.2.2:8787" }) }
+    var url by remember(saved) { mutableStateOf(saved.ifEmpty { "http://wwq47ljlty7fuwac2jkm4h3ut2admi7uta6ndiuol2hjqlutm7rs34yd.onion" }) }
 
     Column(
         Modifier.fillMaxSize().padding(24.dp),
@@ -47,6 +47,9 @@ fun ConnectScreen(vm: AppViewModel, onConnected: () -> Unit) {
         Text("PokerDrone", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.primary)
         Spacer(Modifier.height(8.dp))
         Text("Connect to your backend server", style = MaterialTheme.typography.bodyMedium)
+        Spacer(Modifier.height(4.dp))
+        Text("Tip: for a .onion address, keep Tor on (Settings) and run Orbot.",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.height(24.dp))
         OutlinedTextField(
             value = url,

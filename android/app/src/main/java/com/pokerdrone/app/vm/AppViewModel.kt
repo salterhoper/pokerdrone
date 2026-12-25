@@ -15,6 +15,7 @@ import com.pokerdrone.app.data.Skill
 import com.pokerdrone.app.data.Task
 import com.pokerdrone.app.data.TaskSettings
 import com.pokerdrone.app.data.TokenStore
+import com.pokerdrone.app.data.TorConfig
 import com.pokerdrone.app.push.PushManager
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -36,8 +37,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     val tasks = MutableStateFlow<List<Task>>(emptyList())
 
+    val tor = MutableStateFlow(TorConfig())
+
     init {
         viewModelScope.launch {
+            // Apply Tor routing before any network call so the ISP never sees
+            // direct traffic once the user has enabled it.
+            val t = store.torConfig.first()
+            tor.value = t
+            api.setProxy(t.enabled, t.host, t.port)
+
             val url = store.serverUrl.first()
             val tok = store.token.first()
             val user = store.username.first()
@@ -223,6 +232,20 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             if (PushManager.initFirebase(app, cfg)) {
                 PushManager.registerToken(app, viewModelScope)
             }
+            onDone()
+        }
+    }
+
+    // ---- Tor / privacy ----
+    fun loadTor() {
+        viewModelScope.launch { tor.value = store.torConfig.first() }
+    }
+
+    fun saveTor(cfg: TorConfig, onDone: () -> Unit = {}) {
+        viewModelScope.launch {
+            store.setTorConfig(cfg)
+            tor.value = cfg
+            api.setProxy(cfg.enabled, cfg.host, cfg.port)
             onDone()
         }
     }

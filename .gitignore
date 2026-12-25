@@ -16,6 +16,8 @@ android/local.properties
 android/captures/
 *.apk
 *.keystore
+*.jks
+keystore.properties
 
 # OS / editor
 .DS_Store

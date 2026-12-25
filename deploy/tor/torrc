@@ -1,0 +1,7 @@
+# PokerDrone Tor hidden service: exposes the backend only over Tor.
+SocksPort 0
+DataDirectory /var/lib/tor
+HiddenServiceDir /var/lib/tor/pokerdrone
+HiddenServicePort 80 server:8787
+User tor
+Log notice stdout

@@ -13,6 +13,8 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import java.net.InetSocketAddress
+import java.net.Proxy
 import java.util.concurrent.TimeUnit
 
 class ApiException(message: String) : Exception(message)
@@ -20,6 +22,11 @@ class ApiException(message: String) : Exception(message)
 /**
  * Thin HTTP client for the PokerDrone backend. The base URL and token are
  * mutable so the user can connect to any server and log in at runtime.
+ *
+ * When Tor is enabled, every request (including the SSE stream) is routed
+ * through a local SOCKS5 proxy (Orbot, 127.0.0.1:9050 by default). OkHttp
+ * defers DNS resolution to the SOCKS proxy, so .onion hidden-service addresses
+ * resolve over Tor and the ISP only ever sees Tor traffic.
  */
 class ApiClient {
     @Volatile var baseUrl: String = ""
@@ -28,16 +35,23 @@ class ApiClient {
     private val json = Json { ignoreUnknownKeys = true; isLenient = true; encodeDefaults = true }
     private val jsonMedia = "application/json".toMediaType()
 
-    private val http = OkHttpClient.Builder()
-        .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(30, TimeUnit.SECONDS)
-        .build()
+    @Volatile private var http: OkHttpClient = buildClient(readTimeoutMs = 30_000, proxy = null)
+    @Volatile private var sseHttp: OkHttpClient = buildClient(readTimeoutMs = 0, proxy = null)
 
-    // Separate client for SSE: no read timeout so the stream stays open.
-    private val sseHttp = OkHttpClient.Builder()
-        .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(0, TimeUnit.MILLISECONDS)
-        .build()
+    private fun buildClient(readTimeoutMs: Long, proxy: Proxy?): OkHttpClient =
+        OkHttpClient.Builder()
+            .connectTimeout(30, TimeUnit.SECONDS)
+            .readTimeout(readTimeoutMs, TimeUnit.MILLISECONDS)
+            .apply { if (proxy != null) proxy(proxy) }
+            .build()
+
+    /** Routes all traffic through a SOCKS5 proxy (Tor/Orbot) or disables it. */
+    fun setProxy(enabled: Boolean, host: String, port: Int) {
+        val proxy = if (enabled && host.isNotBlank() && port > 0)
+            Proxy(Proxy.Type.SOCKS, InetSocketAddress(host, port)) else null
+        http = buildClient(readTimeoutMs = 60_000, proxy = proxy)
+        sseHttp = buildClient(readTimeoutMs = 0, proxy = proxy)
+    }
 
     private fun url(path: String) = baseUrl.trimEnd('/') + path
 

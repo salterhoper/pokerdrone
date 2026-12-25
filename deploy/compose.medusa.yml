@@ -1,0 +1,67 @@
+# Isolated PokerDrone stack, reachable ONLY through a Tor hidden service.
+#
+# No host ports are published, so this stack cannot collide with anything else
+# already running on the host. The Android app connects to the generated
+# .onion address through Orbot (SOCKS5), so the ISP only ever sees Tor traffic.
+#
+# Usage (on the server):
+#   git clone https://github.com/salterhoper/pokerdrone.git repo
+#   cp deploy/env.example deploy/.env   # then fill in strong secrets
+#   docker compose -f deploy/compose.medusa.yml up -d --build
+#   docker exec pokerdrone-tor cat /var/lib/tor/pokerdrone/hostname   # the .onion
+#
+# Build contexts below assume this file sits in deploy/ next to the repo root.
+name: pokerdrone
+
+networks:
+  pokerdrone_net:
+    driver: bridge
+
+volumes:
+  pokerdrone_pgdata:
+  pokerdrone_tor:
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: pokerdrone-postgres
+    environment:
+      POSTGRES_USER: pokerdrone
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: pokerdrone
+    volumes:
+      - pokerdrone_pgdata:/var/lib/postgresql/data
+    networks: [pokerdrone_net]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U pokerdrone"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  server:
+    build: ../server
+    container_name: pokerdrone-server
+    environment:
+      PA_ADDR: ":8787"
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: "5432"
+      POSTGRES_USER: pokerdrone
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: pokerdrone
+      POSTGRES_SSLMODE: disable
+      PA_JWT_SECRET: ${PA_JWT_SECRET}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks: [pokerdrone_net]
+    restart: unless-stopped
+
+  tor:
+    build: ./tor
+    container_name: pokerdrone-tor
+    volumes:
+      - pokerdrone_tor:/var/lib/tor
+    depends_on: [server]
+    networks: [pokerdrone_net]
+    restart: unless-stopped

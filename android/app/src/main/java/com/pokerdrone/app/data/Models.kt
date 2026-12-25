@@ -158,6 +158,13 @@ data class HealthResponse(
     @SerialName("setup_complete") val setupComplete: Boolean = false,
 )
 
+/** Tor/SOCKS routing config. When enabled, all traffic goes through Orbot. */
+data class TorConfig(
+    val enabled: Boolean = true,
+    val host: String = "127.0.0.1",
+    val port: Int = 9050,
+)
+
 /** Firebase options the operator supplies so push works against their project. */
 data class PushConfig(
     val projectId: String = "",
