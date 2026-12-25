@@ -20,10 +20,19 @@ type Event struct {
 type Bus struct {
 	mu   sync.RWMutex
 	subs map[string]map[chan Event]struct{} // taskID -> set of channels
+	taps []func(Event)                      // global listeners (e.g. push)
 }
 
 func NewBus() *Bus {
 	return &Bus{subs: make(map[string]map[chan Event]struct{})}
+}
+
+// Tap registers a global listener invoked (in its own goroutine) for every
+// published event, regardless of task. Used by the push notifier.
+func (b *Bus) Tap(fn func(Event)) {
+	b.mu.Lock()
+	b.taps = append(b.taps, fn)
+	b.mu.Unlock()
 }
 
 // Subscribe returns a channel of events for a task and an unsubscribe func.
@@ -64,6 +73,9 @@ func (b *Bus) Publish(e Event) {
 		case ch <- e:
 		default:
 		}
+	}
+	for _, tap := range b.taps {
+		go tap(e)
 	}
 }
 

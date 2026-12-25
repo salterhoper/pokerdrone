@@ -1,4 +1,4 @@
-// Package config loads Pocket Autopilot configuration from a JSON file with
+// Package config loads PokerDrone configuration from a JSON file with
 // environment-variable overrides. Precedence: env vars > config.json > defaults.
 package config
 
@@ -12,11 +12,18 @@ import (
 
 // Config is the full server configuration.
 type Config struct {
-	Addr     string         `json:"addr"`      // listen address, e.g. ":8787"
-	JWTSecret string        `json:"jwt_secret"` // signing secret for JWT; auto-generated if empty
-	Database DatabaseConfig `json:"database"`
-	LLM      LLMConfig      `json:"llm"`
-	Agents   AgentsConfig   `json:"agents"`
+	Addr      string         `json:"addr"`       // listen address, e.g. ":8787"
+	JWTSecret string         `json:"jwt_secret"` // signing secret for JWT; auto-generated if empty
+	Database  DatabaseConfig `json:"database"`
+	LLM       LLMConfig      `json:"llm"`
+	Agents    AgentsConfig   `json:"agents"`
+	Push      PushConfig     `json:"push"`
+}
+
+// PushConfig configures Firebase Cloud Messaging. When FCMCredentials is empty,
+// push is disabled and the server still works (clients fall back to SSE).
+type PushConfig struct {
+	FCMCredentials string `json:"fcm_credentials"` // path to a service-account JSON file
 }
 
 // DatabaseConfig holds PostgreSQL connection settings. If DSN is set it wins.
@@ -142,5 +149,8 @@ func applyEnv(cfg *Config) {
 		if n, err := strconv.Atoi(v); err == nil && n > 0 {
 			cfg.Agents.Workers = n
 		}
+	}
+	if v := os.Getenv("PA_FCM_CREDENTIALS"); v != "" {
+		cfg.Push.FCMCredentials = v
 	}
 }

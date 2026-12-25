@@ -7,9 +7,9 @@ import (
 	"strings"
 	"time"
 
-	"pocketautopilot/guard"
-	"pocketautopilot/llm"
-	"pocketautopilot/model"
+	"pokerdrone/guard"
+	"pokerdrone/llm"
+	"pokerdrone/model"
 )
 
 // Specs returns the tool specs available to a role.
@@ -169,10 +169,39 @@ func (ts *ToolSet) Dispatch(ctx context.Context, rc runCtx, call llm.ToolCall) (
 			return ts.d.Exec.HTTPRequest(c, method, url, body)
 		})
 
+	case "use_skill":
+		return ts.useSkill(ctx, argStr(a, "name")), false, nil
+
 	case "done_decomposing":
 		return "ok", false, nil
 	}
+
+	// MCP tools are namespaced mcp__<server>__<tool>.
+	if ts.d.MCP != nil && strings.HasPrefix(call.Name, "mcp__") {
+		out, err := ts.d.MCP.Call(ctx, call.Name, a)
+		ts.recordStep(ctx, rc, call.Name, trunc(fmt.Sprintf("%v", a), 200), out)
+		ts.d.Bus.Emit(rc.taskID, "worker", "mcp: "+call.Name, map[string]any{"worker_id": rc.workerID})
+		if err != nil {
+			return out + "\n[error] " + err.Error(), false, nil
+		}
+		return out, false, nil
+	}
+
 	return "unknown tool: " + call.Name, false, nil
+}
+
+// useSkill returns the full content of a named, enabled skill.
+func (ts *ToolSet) useSkill(ctx context.Context, name string) string {
+	skills, err := ts.d.Store.ListSkills(ctx)
+	if err != nil {
+		return "error loading skills"
+	}
+	for _, s := range skills {
+		if s.Enabled && strings.EqualFold(s.Name, name) {
+			return fmt.Sprintf("SKILL %s\n%s", s.Name, s.Content)
+		}
+	}
+	return "no enabled skill named " + name
 }
 
 // gatedExec applies the scope/approval gate, records the step, and runs the action.
@@ -182,6 +211,13 @@ func (ts *ToolSet) gatedExec(ctx context.Context, rc runCtx, tool, cmdline strin
 		return "", false, err
 	}
 	decision := guard.Evaluate(rules, tool, cmdline, targets)
+	if decision.NeedsApproval && rc.autonomous {
+		// Autonomous mode: the operator relaxed the gate for this task. Run
+		// without waiting for approval, but record the bypass transparently.
+		ts.d.Bus.Emit(rc.taskID, "status", "autonomous: ran gated action without approval: "+decision.Reason,
+			map[string]any{"command": cmdline})
+		decision.NeedsApproval = false
+	}
 	if decision.NeedsApproval {
 		ap, err := ts.d.Store.CreateApproval(ctx, rc.taskID, rc.intentID, tool, cmdline, decision.Reason)
 		if err != nil {

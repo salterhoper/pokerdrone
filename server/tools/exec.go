@@ -94,7 +94,7 @@ func (e *Executor) HTTPRequest(ctx context.Context, method, url, body string) (s
 	if err != nil {
 		return "", err
 	}
-	req.Header.Set("User-Agent", "PocketAutopilot/0.1")
+	req.Header.Set("User-Agent", "PokerDrone/0.1")
 	res, err := e.HTTP.Do(req)
 	if err != nil {
 		return "", err

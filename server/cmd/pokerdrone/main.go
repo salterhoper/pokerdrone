@@ -1,4 +1,4 @@
-// Command pocketautopilot is the Pocket Autopilot Cyber backend: a REST + SSE
+// Command pokerdrone is the PokerDrone backend: a REST + SSE
 // API fronting an autonomous multi-agent security-exploration engine.
 //
 // AUTHORIZED USE ONLY. Operate exclusively against systems you own or are
@@ -16,14 +16,16 @@ import (
 	"syscall"
 	"time"
 
-	"pocketautopilot/agent"
-	"pocketautopilot/config"
-	"pocketautopilot/db"
-	"pocketautopilot/engine"
-	"pocketautopilot/events"
-	"pocketautopilot/httpapi"
-	"pocketautopilot/llm"
-	"pocketautopilot/tools"
+	"pokerdrone/agent"
+	"pokerdrone/config"
+	"pokerdrone/db"
+	"pokerdrone/engine"
+	"pokerdrone/events"
+	"pokerdrone/httpapi"
+	"pokerdrone/llm"
+	"pokerdrone/mcp"
+	"pokerdrone/push"
+	"pokerdrone/tools"
 )
 
 func main() {
@@ -73,11 +75,24 @@ func main() {
 	}
 
 	bus := events.NewBus()
-	ts := agent.NewToolSet(agent.Deps{Store: store, Bus: bus, Exec: tools.NewExecutor()})
-	eng := engine.New(store, bus, reg, ts, workers)
+	mcpMgr := mcp.NewManager()
+	defer mcpMgr.CloseAll()
+	ts := agent.NewToolSet(agent.Deps{Store: store, Bus: bus, Exec: tools.NewExecutor(), MCP: mcpMgr})
+	eng := engine.New(store, bus, reg, ts, mcpMgr, workers)
 	api := httpapi.New(store, bus, reg, eng, cfg.JWTSecret)
 
-	// Re-attach to tasks that were mid-flight before a restart.
+	// Push notifications (Firebase Cloud Messaging). Disabled if unconfigured.
+	if fcm, err := push.New(cfg.Push.FCMCredentials); err != nil {
+		log.Printf("push disabled: %v", err)
+	} else if fcm != nil {
+		fcm.Attach(bus, store)
+		log.Printf("push: FCM enabled")
+	} else {
+		log.Printf("push: no FCM credentials; notifications available over SSE only")
+	}
+
+	// Connect configured MCP servers, then re-attach to mid-flight tasks.
+	eng.SyncMCP(ctx)
 	eng.ResumeAll(ctx)
 
 	srv := &http.Server{

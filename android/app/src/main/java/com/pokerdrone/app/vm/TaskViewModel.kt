@@ -1,14 +1,15 @@
-package com.pocketautopilot.app.vm
+package com.pokerdrone.app.vm
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
-import com.pocketautopilot.app.data.ApiClient
-import com.pocketautopilot.app.data.Approval
-import com.pocketautopilot.app.data.Asset
-import com.pocketautopilot.app.data.Node
-import com.pocketautopilot.app.data.ScopeRule
-import com.pocketautopilot.app.data.Task
+import com.pokerdrone.app.data.ApiClient
+import com.pokerdrone.app.data.Approval
+import com.pokerdrone.app.data.Asset
+import com.pokerdrone.app.data.Node
+import com.pokerdrone.app.data.ScopeRule
+import com.pokerdrone.app.data.Task
+import com.pokerdrone.app.data.TaskSettings
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 
@@ -72,6 +73,12 @@ class TaskViewModel(private val api: ApiClient, val taskId: String) : ViewModel(
 
     fun pause() = viewModelScope.launch { runCatching { api.pause(taskId) } }
     fun resume() = viewModelScope.launch { runCatching { api.resume(taskId) } }
+
+    fun saveSettings(autonomous: Boolean, settings: TaskSettings, onDone: () -> Unit = {}) =
+        viewModelScope.launch {
+            runCatching { task.value = api.updateTaskSettings(taskId, autonomous, settings) }
+            onDone()
+        }
 
     class Factory(private val api: ApiClient, private val taskId: String) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")

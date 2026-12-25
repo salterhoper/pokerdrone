@@ -1,4 +1,4 @@
-package com.pocketautopilot.app.ui
+package com.pokerdrone.app.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -33,6 +33,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -40,10 +41,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.pocketautopilot.app.data.Approval
-import com.pocketautopilot.app.data.Node
-import com.pocketautopilot.app.vm.AppViewModel
-import com.pocketautopilot.app.vm.TaskViewModel
+import com.pokerdrone.app.data.Approval
+import com.pokerdrone.app.data.Node
+import com.pokerdrone.app.vm.AppViewModel
+import com.pokerdrone.app.vm.TaskViewModel
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
@@ -65,7 +66,7 @@ fun TaskDetailScreen(app: AppViewModel, taskId: String, onBack: () -> Unit) {
     val log by vm.log.collectAsState()
 
     var tab by remember { mutableIntStateOf(0) }
-    val tabs = listOf("Progress", "Assets", "Findings", "Approvals")
+    val tabs = listOf("Progress", "Assets", "Findings", "Approvals", "Config")
 
     Scaffold(
         topBar = {
@@ -100,12 +101,13 @@ fun TaskDetailScreen(app: AppViewModel, taskId: String, onBack: () -> Unit) {
                 1 -> AssetsTab(assets)
                 2 -> FindingsTab(findings)
                 3 -> ApprovalsTab(approvals, vm::approve, vm::deny)
+                4 -> ConfigTab(vm)
             }
         }
     }
 }
 
-private fun scopeText(scope: List<com.pocketautopilot.app.data.ScopeRule>): String =
+private fun scopeText(scope: List<com.pokerdrone.app.data.ScopeRule>): String =
     if (scope.isEmpty()) "no scope rules"
     else scope.joinToString("  ") { "${it.kind}:${it.pattern}" }
 
@@ -133,7 +135,7 @@ private fun ProgressTab(scope: String, log: List<String>) {
 }
 
 @Composable
-private fun AssetsTab(assets: List<com.pocketautopilot.app.data.Asset>) {
+private fun AssetsTab(assets: List<com.pokerdrone.app.data.Asset>) {
     if (assets.isEmpty()) { EmptyTab("No assets discovered yet"); return }
     LazyColumn(Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         items(assets, key = { it.id }) { a ->
@@ -187,6 +189,58 @@ private fun ApprovalsTab(approvals: List<Approval>, onApprove: (String) -> Unit,
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun ConfigTab(vm: TaskViewModel) {
+    val task by vm.task.collectAsState()
+    val t = task ?: run { EmptyTab("Loading…"); return }
+
+    var autonomous by remember(t.id, t.autonomous) { mutableStateOf(t.autonomous) }
+    var workers by remember(t.id) { mutableStateOf(t.settings.workers.takeIf { it > 0 }?.toString() ?: "") }
+    var maxRounds by remember(t.id) { mutableStateOf(t.settings.maxRounds.takeIf { it > 0 }?.toString() ?: "") }
+    var model by remember(t.id) { mutableStateOf(t.settings.model) }
+    var saved by remember { mutableStateOf(false) }
+
+    Column(
+        Modifier.fillMaxSize().padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            androidx.compose.material3.Switch(checked = autonomous, onCheckedChange = { autonomous = it; saved = false })
+            Column(Modifier.padding(start = 8.dp)) {
+                Text("Autonomous mode", style = MaterialTheme.typography.titleSmall)
+                Text("Scope & destructive gates run without waiting for approval.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary)
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            androidx.compose.material3.OutlinedTextField(workers, { workers = it.filter { c -> c.isDigit() }; saved = false },
+                label = { Text("Workers") }, singleLine = true, modifier = Modifier.weight(1f))
+            androidx.compose.material3.OutlinedTextField(maxRounds, { maxRounds = it.filter { c -> c.isDigit() }; saved = false },
+                label = { Text("Max rounds") }, singleLine = true, modifier = Modifier.weight(1f))
+        }
+        androidx.compose.material3.OutlinedTextField(model, { model = it; saved = false },
+            label = { Text("Model override (optional)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        Text("Worker count and max rounds apply when the task is next (re)started.",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Button(
+            onClick = {
+                vm.saveSettings(
+                    autonomous,
+                    com.pokerdrone.app.data.TaskSettings(
+                        workers = workers.toIntOrNull() ?: 0,
+                        maxRounds = maxRounds.toIntOrNull() ?: 0,
+                        model = model.trim(),
+                        skills = t.settings.skills,
+                        mcpServers = t.settings.mcpServers,
+                    ),
+                ) { saved = true }
+            },
+            modifier = Modifier.fillMaxWidth(),
+        ) { Text("Save config") }
+        if (saved) Text("Saved", color = MaterialTheme.colorScheme.primary)
     }
 }
 

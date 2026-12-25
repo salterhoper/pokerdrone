@@ -15,10 +15,10 @@ import (
 	"github.com/golang-jwt/jwt/v5"
 	"golang.org/x/crypto/bcrypt"
 
-	"pocketautopilot/db"
-	"pocketautopilot/engine"
-	"pocketautopilot/events"
-	"pocketautopilot/llm"
+	"pokerdrone/db"
+	"pokerdrone/engine"
+	"pokerdrone/events"
+	"pokerdrone/llm"
 )
 
 // Server bundles the HTTP dependencies.
@@ -66,6 +66,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("GET /api/tasks/{id}/scope", s.auth(s.handleListScope))
 	mux.Handle("POST /api/tasks/{id}/scope", s.auth(s.handleAddScope))
 	mux.Handle("GET /api/tasks/{id}/approvals", s.auth(s.handleListApprovals))
+	mux.Handle("PUT /api/tasks/{id}/settings", s.auth(s.handleUpdateTaskSettings))
 
 	// SSE needs token via query param (EventSource can't set headers).
 	mux.HandleFunc("GET /api/tasks/{id}/events", s.handleEvents)
@@ -77,6 +78,28 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("PUT /api/config/llm", s.auth(s.handleSetLLM))
 	mux.Handle("GET /api/config/agents", s.auth(s.handleGetAgents))
 	mux.Handle("PUT /api/config/agents", s.auth(s.handleSetAgents))
+
+	// Agent roster (per-role model / prompt overrides).
+	mux.Handle("GET /api/agents", s.auth(s.handleListAgents))
+	mux.Handle("POST /api/agents", s.auth(s.handleCreateAgent))
+	mux.Handle("PUT /api/agents/{id}", s.auth(s.handleUpdateAgent))
+	mux.Handle("DELETE /api/agents/{id}", s.auth(s.handleDeleteAgent))
+
+	// MCP servers.
+	mux.Handle("GET /api/mcp", s.auth(s.handleListMCP))
+	mux.Handle("POST /api/mcp", s.auth(s.handleCreateMCP))
+	mux.Handle("PUT /api/mcp/{id}", s.auth(s.handleUpdateMCP))
+	mux.Handle("DELETE /api/mcp/{id}", s.auth(s.handleDeleteMCP))
+
+	// Skills.
+	mux.Handle("GET /api/skills", s.auth(s.handleListSkills))
+	mux.Handle("POST /api/skills", s.auth(s.handleCreateSkill))
+	mux.Handle("PUT /api/skills/{id}", s.auth(s.handleUpdateSkill))
+	mux.Handle("DELETE /api/skills/{id}", s.auth(s.handleDeleteSkill))
+
+	// Device push registration.
+	mux.Handle("POST /api/devices", s.auth(s.handleRegisterDevice))
+	mux.Handle("DELETE /api/devices/{token}", s.auth(s.handleUnregisterDevice))
 
 	return withCORS(mux)
 }
@@ -110,7 +133,7 @@ func bearer(r *http.Request) string {
 func withCORS(h http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Access-Control-Allow-Origin", "*")
-		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, OPTIONS")
+		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
 		w.Header().Set("Access-Control-Allow-Headers", "Authorization, Content-Type")
 		if r.Method == http.MethodOptions {
 			w.WriteHeader(http.StatusNoContent)

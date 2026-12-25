@@ -1,4 +1,4 @@
-package com.pocketautopilot.app.data
+package com.pokerdrone.app.data
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.awaitClose
@@ -18,7 +18,7 @@ import java.util.concurrent.TimeUnit
 class ApiException(message: String) : Exception(message)
 
 /**
- * Thin HTTP client for the Pocket Autopilot backend. The base URL and token are
+ * Thin HTTP client for the PokerDrone backend. The base URL and token are
  * mutable so the user can connect to any server and log in at runtime.
  */
 class ApiClient {
@@ -65,6 +65,7 @@ class ApiClient {
         execute(builder(path).post(body.toRequestBody(jsonMedia)).build())
     private suspend fun put(path: String, body: String) =
         execute(builder(path).put(body.toRequestBody(jsonMedia)).build())
+    private suspend fun delete(path: String) = execute(builder(path).delete().build())
 
     // ---- endpoints ----
 
@@ -110,6 +111,34 @@ class ApiClient {
     suspend fun getAgents(): AgentsSettings = json.decodeFromString(get("/api/config/agents"))
     suspend fun setAgents(workers: Int): AgentsSettings =
         json.decodeFromString(put("/api/config/agents", json.encodeToString(mapOf("workers" to workers))))
+
+    // ---- task settings ----
+    suspend fun updateTaskSettings(id: String, autonomous: Boolean, settings: TaskSettings): Task =
+        json.decodeFromString(put("/api/tasks/$id/settings",
+            json.encodeToString(PutTaskSettings(autonomous, settings))))
+
+    // ---- agents roster ----
+    suspend fun listAgents(): List<Agent> = decodeList(get("/api/agents"))
+    suspend fun createAgent(a: Agent): Agent = json.decodeFromString(post("/api/agents", json.encodeToString(a)))
+    suspend fun updateAgent(a: Agent): Agent = json.decodeFromString(put("/api/agents/${a.id}", json.encodeToString(a)))
+    suspend fun deleteAgent(id: String) = delete("/api/agents/$id")
+
+    // ---- mcp servers ----
+    suspend fun listMcp(): List<McpServer> = decodeList(get("/api/mcp"))
+    suspend fun createMcp(m: McpServer): McpServer = json.decodeFromString(post("/api/mcp", json.encodeToString(m)))
+    suspend fun updateMcp(m: McpServer): McpServer = json.decodeFromString(put("/api/mcp/${m.id}", json.encodeToString(m)))
+    suspend fun deleteMcp(id: String) = delete("/api/mcp/$id")
+
+    // ---- skills ----
+    suspend fun listSkills(): List<Skill> = decodeList(get("/api/skills"))
+    suspend fun createSkill(s: Skill): Skill = json.decodeFromString(post("/api/skills", json.encodeToString(s)))
+    suspend fun updateSkill(s: Skill): Skill = json.decodeFromString(put("/api/skills/${s.id}", json.encodeToString(s)))
+    suspend fun deleteSkill(id: String) = delete("/api/skills/$id")
+
+    // ---- device push registration ----
+    suspend fun registerDevice(token: String, platform: String = "android") =
+        post("/api/devices", json.encodeToString(mapOf("token" to token, "platform" to platform)))
+    suspend fun unregisterDevice(token: String) = delete("/api/devices/$token")
 
     private inline fun <reified T> decodeList(body: String): List<T> =
         if (body.isBlank() || body == "null") emptyList() else json.decodeFromString(body)

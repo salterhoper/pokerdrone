@@ -15,7 +15,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"pocketautopilot/model"
+	"pokerdrone/model"
 )
 
 //go:embed schema.sql
@@ -220,20 +220,32 @@ func (s *Store) ListAssetsByTask(ctx context.Context, taskID string) ([]model.As
 
 // ---------- Tasks ----------
 
-func (s *Store) CreateTask(ctx context.Context, projectID, goal string, authorized bool) (model.Task, error) {
-	t := model.Task{ID: newID(), ProjectID: projectID, Goal: goal, Status: model.TaskPending, Authorized: authorized}
+const taskCols = `id, project_id, goal, status, authorized, autonomous, settings, created_at, updated_at`
+
+func scanTask(row pgx.Row) (model.Task, error) {
+	var t model.Task
+	var raw []byte
+	err := row.Scan(&t.ID, &t.ProjectID, &t.Goal, &t.Status, &t.Authorized, &t.Autonomous, &raw, &t.CreatedAt, &t.UpdatedAt)
+	if err != nil {
+		return t, err
+	}
+	_ = json.Unmarshal(raw, &t.Settings)
+	return t, nil
+}
+
+func (s *Store) CreateTask(ctx context.Context, projectID, goal string, authorized, autonomous bool, settings model.TaskSettings) (model.Task, error) {
+	t := model.Task{ID: newID(), ProjectID: projectID, Goal: goal, Status: model.TaskPending,
+		Authorized: authorized, Autonomous: autonomous, Settings: settings}
+	sb, _ := json.Marshal(settings)
 	err := s.pool.QueryRow(ctx,
-		`INSERT INTO tasks (id, project_id, goal, status, authorized)
-		 VALUES ($1,$2,$3,$4,$5) RETURNING created_at, updated_at`,
-		t.ID, projectID, goal, t.Status, authorized).Scan(&t.CreatedAt, &t.UpdatedAt)
+		`INSERT INTO tasks (id, project_id, goal, status, authorized, autonomous, settings)
+		 VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING created_at, updated_at`,
+		t.ID, projectID, goal, t.Status, authorized, autonomous, sb).Scan(&t.CreatedAt, &t.UpdatedAt)
 	return t, err
 }
 
 func (s *Store) GetTask(ctx context.Context, id string) (model.Task, error) {
-	var t model.Task
-	err := s.pool.QueryRow(ctx,
-		`SELECT id, project_id, goal, status, authorized, created_at, updated_at FROM tasks WHERE id=$1`, id).
-		Scan(&t.ID, &t.ProjectID, &t.Goal, &t.Status, &t.Authorized, &t.CreatedAt, &t.UpdatedAt)
+	t, err := scanTask(s.pool.QueryRow(ctx, `SELECT `+taskCols+` FROM tasks WHERE id=$1`, id))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return t, ErrNotFound
 	}
@@ -241,21 +253,34 @@ func (s *Store) GetTask(ctx context.Context, id string) (model.Task, error) {
 }
 
 func (s *Store) ListTasks(ctx context.Context) ([]model.Task, error) {
-	rows, err := s.pool.Query(ctx,
-		`SELECT id, project_id, goal, status, authorized, created_at, updated_at FROM tasks ORDER BY created_at DESC`)
+	rows, err := s.pool.Query(ctx, `SELECT `+taskCols+` FROM tasks ORDER BY created_at DESC`)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	var out []model.Task
 	for rows.Next() {
-		var t model.Task
-		if err := rows.Scan(&t.ID, &t.ProjectID, &t.Goal, &t.Status, &t.Authorized, &t.CreatedAt, &t.UpdatedAt); err != nil {
+		t, err := scanTask(rows)
+		if err != nil {
 			return nil, err
 		}
 		out = append(out, t)
 	}
 	return out, rows.Err()
+}
+
+// UpdateTaskSettings replaces a task's autonomous flag and settings blob.
+func (s *Store) UpdateTaskSettings(ctx context.Context, id string, autonomous bool, settings model.TaskSettings) error {
+	sb, _ := json.Marshal(settings)
+	ct, err := s.pool.Exec(ctx,
+		`UPDATE tasks SET autonomous=$2, settings=$3, updated_at=now() WHERE id=$1`, id, autonomous, sb)
+	if err != nil {
+		return err
+	}
+	if ct.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return nil
 }
 
 func (s *Store) UpdateTaskStatus(ctx context.Context, id, status string) error {
@@ -273,16 +298,15 @@ func (s *Store) UpdateTaskStatus(ctx context.Context, id, status string) error {
 // engine can re-attach on startup.
 func (s *Store) ListResumableTasks(ctx context.Context) ([]model.Task, error) {
 	rows, err := s.pool.Query(ctx,
-		`SELECT id, project_id, goal, status, authorized, created_at, updated_at
-		 FROM tasks WHERE status IN ('running','pending') ORDER BY created_at`)
+		`SELECT `+taskCols+` FROM tasks WHERE status IN ('running','pending') ORDER BY created_at`)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	var out []model.Task
 	for rows.Next() {
-		var t model.Task
-		if err := rows.Scan(&t.ID, &t.ProjectID, &t.Goal, &t.Status, &t.Authorized, &t.CreatedAt, &t.UpdatedAt); err != nil {
+		t, err := scanTask(rows)
+		if err != nil {
 			return nil, err
 		}
 		out = append(out, t)
@@ -598,6 +622,209 @@ func (s *Store) GetConfig(ctx context.Context, key string, dst any) error {
 		return err
 	}
 	return json.Unmarshal(raw, dst)
+}
+
+// ---------- Agents ----------
+
+func (s *Store) CreateAgent(ctx context.Context, a model.Agent) (model.Agent, error) {
+	a.ID = newID()
+	err := s.pool.QueryRow(ctx,
+		`INSERT INTO agents (id, role, name, model, system_prompt, enabled)
+		 VALUES ($1,$2,$3,$4,$5,$6) RETURNING created_at`,
+		a.ID, a.Role, a.Name, a.Model, a.SystemPrompt, a.Enabled).Scan(&a.CreatedAt)
+	return a, err
+}
+
+func (s *Store) ListAgents(ctx context.Context) ([]model.Agent, error) {
+	rows, err := s.pool.Query(ctx,
+		`SELECT id, role, name, model, system_prompt, enabled, created_at FROM agents ORDER BY created_at`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]model.Agent, 0)
+	for rows.Next() {
+		var a model.Agent
+		if err := rows.Scan(&a.ID, &a.Role, &a.Name, &a.Model, &a.SystemPrompt, &a.Enabled, &a.CreatedAt); err != nil {
+			return nil, err
+		}
+		out = append(out, a)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) UpdateAgent(ctx context.Context, a model.Agent) error {
+	ct, err := s.pool.Exec(ctx,
+		`UPDATE agents SET role=$2, name=$3, model=$4, system_prompt=$5, enabled=$6 WHERE id=$1`,
+		a.ID, a.Role, a.Name, a.Model, a.SystemPrompt, a.Enabled)
+	if err != nil {
+		return err
+	}
+	if ct.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+func (s *Store) DeleteAgent(ctx context.Context, id string) error {
+	_, err := s.pool.Exec(ctx, `DELETE FROM agents WHERE id=$1`, id)
+	return err
+}
+
+// EnabledAgentForRole returns the first enabled agent override for a role, if any.
+func (s *Store) EnabledAgentForRole(ctx context.Context, role string) (model.Agent, bool) {
+	var a model.Agent
+	err := s.pool.QueryRow(ctx,
+		`SELECT id, role, name, model, system_prompt, enabled, created_at
+		 FROM agents WHERE role=$1 AND enabled=true ORDER BY created_at LIMIT 1`, role).
+		Scan(&a.ID, &a.Role, &a.Name, &a.Model, &a.SystemPrompt, &a.Enabled, &a.CreatedAt)
+	if err != nil {
+		return a, false
+	}
+	return a, true
+}
+
+// ---------- MCP servers ----------
+
+func (s *Store) CreateMCPServer(ctx context.Context, m model.MCPServer) (model.MCPServer, error) {
+	m.ID = newID()
+	args, _ := json.Marshal(m.Args)
+	hdr, _ := json.Marshal(m.Headers)
+	err := s.pool.QueryRow(ctx,
+		`INSERT INTO mcp_servers (id, name, transport, url, command, args, headers, enabled)
+		 VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING created_at`,
+		m.ID, m.Name, m.Transport, m.URL, m.Command, args, hdr, m.Enabled).Scan(&m.CreatedAt)
+	return m, err
+}
+
+func scanMCP(rows pgx.Rows) (model.MCPServer, error) {
+	var m model.MCPServer
+	var args, hdr []byte
+	if err := rows.Scan(&m.ID, &m.Name, &m.Transport, &m.URL, &m.Command, &args, &hdr, &m.Enabled, &m.CreatedAt); err != nil {
+		return m, err
+	}
+	_ = json.Unmarshal(args, &m.Args)
+	_ = json.Unmarshal(hdr, &m.Headers)
+	return m, nil
+}
+
+func (s *Store) ListMCPServers(ctx context.Context) ([]model.MCPServer, error) {
+	rows, err := s.pool.Query(ctx,
+		`SELECT id, name, transport, url, command, args, headers, enabled, created_at FROM mcp_servers ORDER BY created_at`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]model.MCPServer, 0)
+	for rows.Next() {
+		m, err := scanMCP(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, m)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) UpdateMCPServer(ctx context.Context, m model.MCPServer) error {
+	args, _ := json.Marshal(m.Args)
+	hdr, _ := json.Marshal(m.Headers)
+	ct, err := s.pool.Exec(ctx,
+		`UPDATE mcp_servers SET name=$2, transport=$3, url=$4, command=$5, args=$6, headers=$7, enabled=$8 WHERE id=$1`,
+		m.ID, m.Name, m.Transport, m.URL, m.Command, args, hdr, m.Enabled)
+	if err != nil {
+		return err
+	}
+	if ct.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+func (s *Store) DeleteMCPServer(ctx context.Context, id string) error {
+	_, err := s.pool.Exec(ctx, `DELETE FROM mcp_servers WHERE id=$1`, id)
+	return err
+}
+
+// ---------- Skills ----------
+
+func (s *Store) CreateSkill(ctx context.Context, sk model.Skill) (model.Skill, error) {
+	sk.ID = newID()
+	err := s.pool.QueryRow(ctx,
+		`INSERT INTO skills (id, name, description, trigger, content, enabled)
+		 VALUES ($1,$2,$3,$4,$5,$6) RETURNING created_at`,
+		sk.ID, sk.Name, sk.Description, sk.Trigger, sk.Content, sk.Enabled).Scan(&sk.CreatedAt)
+	return sk, err
+}
+
+func (s *Store) ListSkills(ctx context.Context) ([]model.Skill, error) {
+	rows, err := s.pool.Query(ctx,
+		`SELECT id, name, description, trigger, content, enabled, created_at FROM skills ORDER BY created_at`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]model.Skill, 0)
+	for rows.Next() {
+		var sk model.Skill
+		if err := rows.Scan(&sk.ID, &sk.Name, &sk.Description, &sk.Trigger, &sk.Content, &sk.Enabled, &sk.CreatedAt); err != nil {
+			return nil, err
+		}
+		out = append(out, sk)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) UpdateSkill(ctx context.Context, sk model.Skill) error {
+	ct, err := s.pool.Exec(ctx,
+		`UPDATE skills SET name=$2, description=$3, trigger=$4, content=$5, enabled=$6 WHERE id=$1`,
+		sk.ID, sk.Name, sk.Description, sk.Trigger, sk.Content, sk.Enabled)
+	if err != nil {
+		return err
+	}
+	if ct.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+func (s *Store) DeleteSkill(ctx context.Context, id string) error {
+	_, err := s.pool.Exec(ctx, `DELETE FROM skills WHERE id=$1`, id)
+	return err
+}
+
+// ---------- Device tokens (push) ----------
+
+func (s *Store) UpsertDeviceToken(ctx context.Context, token, platform string) error {
+	if platform == "" {
+		platform = "android"
+	}
+	_, err := s.pool.Exec(ctx,
+		`INSERT INTO device_tokens (token, platform) VALUES ($1,$2)
+		 ON CONFLICT (token) DO UPDATE SET platform=EXCLUDED.platform, updated_at=now()`, token, platform)
+	return err
+}
+
+func (s *Store) DeleteDeviceToken(ctx context.Context, token string) error {
+	_, err := s.pool.Exec(ctx, `DELETE FROM device_tokens WHERE token=$1`, token)
+	return err
+}
+
+func (s *Store) ListDeviceTokens(ctx context.Context) ([]string, error) {
+	rows, err := s.pool.Query(ctx, `SELECT token FROM device_tokens`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var t string
+		if err := rows.Scan(&t); err != nil {
+			return nil, err
+		}
+		out = append(out, t)
+	}
+	return out, rows.Err()
 }
 
 // nullable turns an empty string into a nil so UUID columns accept NULL.

@@ -4,16 +4,20 @@ import (
 	"context"
 	"fmt"
 
-	"pocketautopilot/llm"
-	"pocketautopilot/model"
+	"pokerdrone/llm"
+	"pokerdrone/model"
 )
 
 // runLoop drives a single agent session: repeated model calls, executing tool
 // calls until the model stops requesting tools or maxSteps is hit. Returns
 // whether the overall goal was proven during the session.
-func (ts *ToolSet) runLoop(ctx context.Context, p llm.Provider, rc runCtx, system, user string, maxSteps int) (bool, error) {
+func (ts *ToolSet) runLoop(ctx context.Context, p llm.Provider, rc runCtx, opts RunOpts, system, user string, maxSteps int) (bool, error) {
+	// Augment the system prompt with per-agent extra instructions and the
+	// catalog of skills available to this run.
+	system = ts.buildSystem(ctx, system, opts)
+	specs := ts.specsFor(ctx, rc, opts)
+
 	msgs := []llm.Message{{Role: llm.RoleUser, Content: user}}
-	specs := ts.Specs(rc.role)
 	proven := false
 
 	for step := 0; step < maxSteps; step++ {
@@ -21,7 +25,7 @@ func (ts *ToolSet) runLoop(ctx context.Context, p llm.Provider, rc runCtx, syste
 			return proven, ctx.Err()
 		}
 		resp, err := p.Chat(ctx, llm.ChatRequest{
-			System: system, Messages: msgs, Tools: specs, MaxTokens: 2048,
+			Model: opts.Model, System: system, Messages: msgs, Tools: specs, MaxTokens: 2048,
 		})
 		if err != nil {
 			return proven, fmt.Errorf("%s llm: %w", rc.role, err)
@@ -31,7 +35,6 @@ func (ts *ToolSet) runLoop(ctx context.Context, p llm.Provider, rc runCtx, syste
 			ts.d.Bus.Emit(rc.taskID, rc.role, trunc(resp.Content, 240), map[string]any{"worker_id": rc.workerID})
 		}
 
-		// Record the assistant turn (text + any tool calls).
 		msgs = append(msgs, llm.Message{Role: llm.RoleAssistant, Content: resp.Content, ToolCalls: resp.ToolCalls})
 
 		if len(resp.ToolCalls) == 0 {
@@ -56,23 +59,25 @@ func (ts *ToolSet) runLoop(ctx context.Context, p llm.Provider, rc runCtx, syste
 }
 
 // RunGoals extracts scope and seeds assets for a new task.
-func (ts *ToolSet) RunGoals(ctx context.Context, p llm.Provider, taskID, projectID, goal string) error {
-	rc := runCtx{taskID: taskID, projectID: projectID, role: "goals"}
-	user := fmt.Sprintf("Task goal:\n%s\n\nExtract scope and seed assets now.", goal)
-	_, err := ts.runLoop(ctx, p, rc, goalsSystem, user, 6)
+func (ts *ToolSet) RunGoals(ctx context.Context, p llm.Provider, taskID, projectID string, opts RunOpts) error {
+	rc := runCtx{taskID: taskID, projectID: projectID, role: "goals", autonomous: opts.Autonomous, mcpServers: opts.MCPServers}
+	task, _ := ts.d.Store.GetTask(ctx, taskID)
+	user := fmt.Sprintf("Task goal:\n%s\n\nExtract scope and seed assets now.", task.Goal)
+	_, err := ts.runLoop(ctx, p, rc, opts, goalsSystem, user, 6)
 	return err
 }
 
 // RunPlanner wakes the planner for one round. Returns whether the goal was proven.
-func (ts *ToolSet) RunPlanner(ctx context.Context, p llm.Provider, taskID, projectID string) (bool, error) {
-	rc := runCtx{taskID: taskID, projectID: projectID, role: "planner"}
+func (ts *ToolSet) RunPlanner(ctx context.Context, p llm.Provider, taskID, projectID string, opts RunOpts) (bool, error) {
+	rc := runCtx{taskID: taskID, projectID: projectID, role: "planner", autonomous: opts.Autonomous, mcpServers: opts.MCPServers}
 	user := "Plan the next round. Call graph_overview first, then add_intent for each concrete next step (or none), or prove_goal if the goal is already achieved."
-	return ts.runLoop(ctx, p, rc, plannerSystem, user, 8)
+	return ts.runLoop(ctx, p, rc, opts, plannerSystem, user, 8)
 }
 
 // RunWorker executes one claimed intent. Returns whether the goal was proven.
-func (ts *ToolSet) RunWorker(ctx context.Context, p llm.Provider, taskID, projectID, workerID string, intent model.ExplorationNode) (bool, error) {
-	rc := runCtx{taskID: taskID, projectID: projectID, intentID: intent.ID, workerID: workerID, role: "worker"}
+func (ts *ToolSet) RunWorker(ctx context.Context, p llm.Provider, taskID, projectID, workerID string, intent model.ExplorationNode, opts RunOpts) (bool, error) {
+	rc := runCtx{taskID: taskID, projectID: projectID, intentID: intent.ID, workerID: workerID, role: "worker",
+		autonomous: opts.Autonomous, mcpServers: opts.MCPServers}
 	detail := ""
 	if intent.Content != nil {
 		if d, ok := intent.Content["detail"].(string); ok {
@@ -80,7 +85,7 @@ func (ts *ToolSet) RunWorker(ctx context.Context, p llm.Provider, taskID, projec
 		}
 	}
 	user := fmt.Sprintf("Your assigned intent:\nTITLE: %s\nDETAIL: %s\n\nExecute it now against in-scope targets.", intent.Title, detail)
-	proven, err := ts.runLoop(ctx, p, rc, workerSystem, user, 14)
+	proven, err := ts.runLoop(ctx, p, rc, opts, workerSystem, user, 14)
 	// Mark the intent finished regardless of outcome so the pool advances.
 	_ = ts.d.Store.UpdateNodeStatus(ctx, intent.ID, model.IntentDone)
 	return proven, err

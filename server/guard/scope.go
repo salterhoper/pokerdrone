@@ -8,7 +8,7 @@ import (
 	"net/url"
 	"strings"
 
-	"pocketautopilot/model"
+	"pokerdrone/model"
 )
 
 // ExtractHost pulls a comparable host out of an arbitrary target string: a URL,

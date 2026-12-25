@@ -1,8 +1,12 @@
-package com.pocketautopilot.app
+package com.pokerdrone.app
 
+import android.Manifest
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -18,14 +22,13 @@ import androidx.compose.ui.Modifier
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
-import com.pocketautopilot.app.ui.AuthScreen
-import com.pocketautopilot.app.ui.ConnectScreen
-import com.pocketautopilot.app.ui.CreateTaskScreen
-import com.pocketautopilot.app.ui.DashboardScreen
-import com.pocketautopilot.app.ui.SettingsScreen
-import com.pocketautopilot.app.ui.TaskDetailScreen
-import com.pocketautopilot.app.ui.theme.PocketTheme
-import com.pocketautopilot.app.vm.AppViewModel
+import com.pokerdrone.app.ui.AuthScreen
+import com.pokerdrone.app.ui.ConnectScreen
+import com.pokerdrone.app.ui.CreateTaskScreen
+import com.pokerdrone.app.ui.HomeScreen
+import com.pokerdrone.app.ui.TaskDetailScreen
+import com.pokerdrone.app.ui.theme.PokerDroneTheme
+import com.pokerdrone.app.vm.AppViewModel
 
 class MainActivity : ComponentActivity() {
     private val vm: AppViewModel by viewModels()
@@ -33,7 +36,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
-            PocketTheme {
+            PokerDroneTheme {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                     AppNav(vm)
                 }
@@ -46,9 +49,8 @@ private object Routes {
     const val BOOT = "boot"
     const val CONNECT = "connect"
     const val AUTH = "auth"
-    const val DASHBOARD = "dashboard"
+    const val HOME = "home"
     const val CREATE = "create"
-    const val SETTINGS = "settings"
     const val TASK = "task"
 }
 
@@ -59,12 +61,27 @@ private fun AppNav(vm: AppViewModel) {
     val authed by vm.authed.collectAsState()
     val server by vm.serverUrl.collectAsState()
 
+    // Ask for notification permission (Android 13+) then register for push.
+    val permLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { vm.registerPush() }
+
+    LaunchedEffect(authed) {
+        if (authed) {
+            if (Build.VERSION.SDK_INT >= 33) {
+                permLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            } else {
+                vm.registerPush()
+            }
+        }
+    }
+
     NavHost(navController = nav, startDestination = Routes.BOOT) {
         composable(Routes.BOOT) {
             LaunchedEffect(ready) {
                 if (ready) {
                     val dest = when {
-                        authed -> Routes.DASHBOARD
+                        authed -> Routes.HOME
                         server.isNotEmpty() -> Routes.AUTH
                         else -> Routes.CONNECT
                     }
@@ -80,15 +97,15 @@ private fun AppNav(vm: AppViewModel) {
 
         composable(Routes.AUTH) {
             AuthScreen(vm,
-                onAuthed = { nav.navigate(Routes.DASHBOARD) { popUpTo(Routes.CONNECT) { inclusive = true } } },
+                onAuthed = { nav.navigate(Routes.HOME) { popUpTo(Routes.CONNECT) { inclusive = true } } },
                 onBack = { nav.navigate(Routes.CONNECT) { popUpTo(Routes.CONNECT) { inclusive = true } } })
         }
 
-        composable(Routes.DASHBOARD) {
-            DashboardScreen(vm,
+        composable(Routes.HOME) {
+            HomeScreen(vm,
                 onOpenTask = { id -> nav.navigate("${Routes.TASK}/$id") },
                 onCreate = { nav.navigate(Routes.CREATE) },
-                onSettings = { nav.navigate(Routes.SETTINGS) })
+                onLoggedOut = { nav.navigate(Routes.CONNECT) { popUpTo(0) } })
         }
 
         composable(Routes.CREATE) {
@@ -98,12 +115,6 @@ private fun AppNav(vm: AppViewModel) {
                     nav.popBackStack()
                     nav.navigate("${Routes.TASK}/$id")
                 })
-        }
-
-        composable(Routes.SETTINGS) {
-            SettingsScreen(vm,
-                onBack = { nav.popBackStack() },
-                onLoggedOut = { nav.navigate(Routes.CONNECT) { popUpTo(0) } })
         }
 
         composable("${Routes.TASK}/{id}") { entry ->

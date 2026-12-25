@@ -19,5 +19,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "PocketAutopilot"
+rootProject.name = "PokerDrone"
 include(":app")

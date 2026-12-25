@@ -2,7 +2,7 @@
 
 ## Design origin
 
-Pocket Autopilot Cyber is an independent, minimal reimplementation of the **design and
+PokerDrone is an independent, minimal reimplementation of the **design and
 functionality** described in the public README of
 [cskwork/scopeweaver](https://github.com/cskwork/scopeweaver) (AGPL-3.0). The following
 concepts are drawn from that design:

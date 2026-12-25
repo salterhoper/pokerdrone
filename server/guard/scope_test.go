@@ -3,17 +3,17 @@ package guard
 import (
 	"testing"
 
-	"pocketautopilot/model"
+	"pokerdrone/model"
 )
 
 func TestExtractHost(t *testing.T) {
 	cases := map[string]string{
-		"http://example.com/path":   "example.com",
+		"http://example.com/path":        "example.com",
 		"https://api.example.com:8443/x": "api.example.com",
-		"example.com:80":            "example.com",
-		"10.0.0.5":                  "10.0.0.5",
-		"HTTP://EXAMPLE.COM":        "example.com",
-		"[::1]:8080":                "::1",
+		"example.com:80":                 "example.com",
+		"10.0.0.5":                       "10.0.0.5",
+		"HTTP://EXAMPLE.COM":             "example.com",
+		"[::1]:8080":                     "::1",
 	}
 	for in, want := range cases {
 		if got := ExtractHost(in); got != want {

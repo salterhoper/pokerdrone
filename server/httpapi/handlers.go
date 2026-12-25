@@ -3,8 +3,8 @@ package httpapi
 import (
 	"net/http"
 
-	"pocketautopilot/llm"
-	"pocketautopilot/model"
+	"pokerdrone/llm"
+	"pokerdrone/model"
 )
 
 // ---- projects ----
@@ -40,9 +40,11 @@ func (s *Server) handleCreateProject(w http.ResponseWriter, r *http.Request) {
 // ---- tasks ----
 
 type createTaskReq struct {
-	ProjectID  string `json:"project_id"`
-	Goal       string `json:"goal"`
-	Authorized bool   `json:"authorized"`
+	ProjectID  string             `json:"project_id"`
+	Goal       string             `json:"goal"`
+	Authorized bool               `json:"authorized"`
+	Autonomous bool               `json:"autonomous"`
+	Settings   model.TaskSettings `json:"settings"`
 	Scope      []struct {
 		Kind    string `json:"kind"`
 		Pattern string `json:"pattern"`
@@ -84,7 +86,7 @@ func (s *Server) handleCreateTask(w http.ResponseWriter, r *http.Request) {
 		projectID = p.ID
 	}
 
-	task, err := s.store.CreateTask(r.Context(), projectID, req.Goal, req.Authorized)
+	task, err := s.store.CreateTask(r.Context(), projectID, req.Goal, req.Authorized, req.Autonomous, req.Settings)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
@@ -227,8 +229,12 @@ func (s *Server) handleListApprovals(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, aps)
 }
 
-func (s *Server) handleApprove(w http.ResponseWriter, r *http.Request) { s.decide(w, r, model.ApprovalApproved) }
-func (s *Server) handleDeny(w http.ResponseWriter, r *http.Request)    { s.decide(w, r, model.ApprovalDenied) }
+func (s *Server) handleApprove(w http.ResponseWriter, r *http.Request) {
+	s.decide(w, r, model.ApprovalApproved)
+}
+func (s *Server) handleDeny(w http.ResponseWriter, r *http.Request) {
+	s.decide(w, r, model.ApprovalDenied)
+}
 
 func (s *Server) decide(w http.ResponseWriter, r *http.Request, status string) {
 	id := r.PathValue("id")

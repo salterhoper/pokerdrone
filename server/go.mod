@@ -1,4 +1,4 @@
-module pocketautopilot
+module pokerdrone
 
 go 1.23
 

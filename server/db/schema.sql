@@ -1,4 +1,4 @@
--- Pocket Autopilot schema. Applied idempotently on every server start.
+-- PokerDrone schema. Applied idempotently on every server start.
 
 CREATE TABLE IF NOT EXISTS users (
     id            UUID PRIMARY KEY,
@@ -107,5 +107,52 @@ CREATE INDEX IF NOT EXISTS idx_approvals_status ON approvals(task_id, status);
 CREATE TABLE IF NOT EXISTS app_config (
     key        TEXT PRIMARY KEY,
     value      JSONB NOT NULL,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- Per-task settings and autonomous flag (added after the original tasks table).
+ALTER TABLE tasks ADD COLUMN IF NOT EXISTS autonomous BOOLEAN NOT NULL DEFAULT false;
+ALTER TABLE tasks ADD COLUMN IF NOT EXISTS settings JSONB NOT NULL DEFAULT '{}'::jsonb;
+
+-- Configurable agents: per-role model / prompt overrides the engine applies.
+CREATE TABLE IF NOT EXISTS agents (
+    id            UUID PRIMARY KEY,
+    role          TEXT NOT NULL,                 -- goals | planner | worker
+    name          TEXT NOT NULL,
+    model         TEXT NOT NULL DEFAULT '',      -- optional model override
+    system_prompt TEXT NOT NULL DEFAULT '',      -- optional extra instructions
+    enabled       BOOLEAN NOT NULL DEFAULT true,
+    created_at    TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- MCP servers whose tools worker agents may call.
+CREATE TABLE IF NOT EXISTS mcp_servers (
+    id         UUID PRIMARY KEY,
+    name       TEXT UNIQUE NOT NULL,
+    transport  TEXT NOT NULL DEFAULT 'http',     -- http | stdio
+    url        TEXT NOT NULL DEFAULT '',
+    command    TEXT NOT NULL DEFAULT '',
+    args       JSONB NOT NULL DEFAULT '[]'::jsonb,
+    headers    JSONB NOT NULL DEFAULT '{}'::jsonb,
+    enabled    BOOLEAN NOT NULL DEFAULT true,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- Reusable skills injected into agent reasoning.
+CREATE TABLE IF NOT EXISTS skills (
+    id          UUID PRIMARY KEY,
+    name        TEXT UNIQUE NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    trigger     TEXT NOT NULL DEFAULT '',
+    content     TEXT NOT NULL DEFAULT '',
+    enabled     BOOLEAN NOT NULL DEFAULT true,
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- Registered push targets (FCM registration tokens).
+CREATE TABLE IF NOT EXISTS device_tokens (
+    token      TEXT PRIMARY KEY,
+    platform   TEXT NOT NULL DEFAULT 'android',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );

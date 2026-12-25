@@ -1,4 +1,4 @@
-package com.pocketautopilot.app.ui
+package com.pokerdrone.app.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -23,7 +23,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
-import com.pocketautopilot.app.vm.AppViewModel
+import com.pokerdrone.app.vm.AppViewModel
 
 /** Login, or first-run admin setup when the server has no users yet. */
 @Composable

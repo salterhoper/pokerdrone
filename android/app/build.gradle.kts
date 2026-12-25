@@ -5,12 +5,12 @@ plugins {
 }
 
 android {
-    namespace = "com.pocketautopilot.app"
+    namespace = "com.pokerdrone.app"
     compileSdk = 37
     compileSdkMinor = 1
 
     defaultConfig {
-        applicationId = "com.pocketautopilot.app"
+        applicationId = "com.pokerdrone.app"
         minSdk = 26
         targetSdk = 36
         versionCode = 1
@@ -59,4 +59,10 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.8.1")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
+
+    // Firebase Cloud Messaging (push). The default FirebaseApp is initialised at
+    // runtime from options the operator enters in Settings, so no google-services
+    // plugin / google-services.json is required to build.
+    implementation(platform("com.google.firebase:firebase-bom:33.7.0"))
+    implementation("com.google.firebase:firebase-messaging")
 }

@@ -7,9 +7,10 @@ import (
 	"regexp"
 	"strings"
 
-	"pocketautopilot/db"
-	"pocketautopilot/events"
-	"pocketautopilot/tools"
+	"pokerdrone/db"
+	"pokerdrone/events"
+	"pokerdrone/mcp"
+	"pokerdrone/tools"
 )
 
 // Deps are the shared services every agent role needs.
@@ -17,15 +18,28 @@ type Deps struct {
 	Store *db.Store
 	Bus   *events.Bus
 	Exec  *tools.Executor
+	MCP   *mcp.Manager // optional: nil disables MCP tools
+}
+
+// RunOpts carry per-task behaviour resolved by the engine (autonomous mode,
+// model override, and skill / MCP-server filters).
+type RunOpts struct {
+	Autonomous  bool
+	Model       string   // model override passed through to the provider
+	SystemExtra string   // per-agent extra instructions appended to the role prompt
+	Skills      []string // skill-name allow-list (empty = all enabled)
+	MCPServers  []string // mcp-server allow-list (empty = all enabled)
 }
 
 // runCtx carries the identity of the current agent invocation.
 type runCtx struct {
-	taskID    string
-	projectID string
-	intentID  string // empty for planner/goals
-	workerID  string
-	role      string // goals | planner | worker
+	taskID     string
+	projectID  string
+	intentID   string // empty for planner/goals
+	workerID   string
+	role       string // goals | planner | worker
+	autonomous bool
+	mcpServers []string
 }
 
 // ToolSet dispatches tool calls for a given role.

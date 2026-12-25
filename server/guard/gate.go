@@ -4,7 +4,7 @@ import (
 	"regexp"
 	"strings"
 
-	"pocketautopilot/model"
+	"pokerdrone/model"
 )
 
 // Decision is the result of gating a proposed tool action.
@@ -17,20 +17,20 @@ type Decision struct {
 // destructivePatterns are commands that must never run unattended. On match the
 // action is routed to approval. These default ON, mirroring ScopeWeaver.
 var destructivePatterns = []*regexp.Regexp{
-	regexp.MustCompile(`\brm\s+-[a-z]*r[a-z]*f`),    // rm -rf and variants
-	regexp.MustCompile(`\brm\s+-[a-z]*f[a-z]*r`),    // rm -fr
-	regexp.MustCompile(`\bmkfs(\.\w+)?\b`),          // format filesystem
-	regexp.MustCompile(`\bdd\s+if=`),                // raw disk write
-	regexp.MustCompile(`>\s*/dev/(sd|nvme|hd|vd)`),  // overwrite a block device
+	regexp.MustCompile(`\brm\s+-[a-z]*r[a-z]*f`),   // rm -rf and variants
+	regexp.MustCompile(`\brm\s+-[a-z]*f[a-z]*r`),   // rm -fr
+	regexp.MustCompile(`\bmkfs(\.\w+)?\b`),         // format filesystem
+	regexp.MustCompile(`\bdd\s+if=`),               // raw disk write
+	regexp.MustCompile(`>\s*/dev/(sd|nvme|hd|vd)`), // overwrite a block device
 	regexp.MustCompile(`\b(shutdown|reboot|halt|poweroff)\b`),
 	regexp.MustCompile(`\binit\s+0\b`),
-	regexp.MustCompile(`:\(\)\s*\{.*\};:`),          // fork bomb
-	regexp.MustCompile(`\bchmod\s+-R\s+0?777\s+/`),  // recursive world-writable from root
-	regexp.MustCompile(`\biptables\s+-F\b`),         // flush firewall
+	regexp.MustCompile(`:\(\)\s*\{.*\};:`),         // fork bomb
+	regexp.MustCompile(`\bchmod\s+-R\s+0?777\s+/`), // recursive world-writable from root
+	regexp.MustCompile(`\biptables\s+-F\b`),        // flush firewall
 	regexp.MustCompile(`\bufw\s+disable\b`),
 	regexp.MustCompile(`\bsystemctl\s+(stop|disable|mask)\b`),
 	regexp.MustCompile(`\b(docker|kubectl)\s+.*\b(rm|delete|prune)\b`),
-	regexp.MustCompile(`\bgit\s+push\b`),            // no outbound VCS pushes unattended
+	regexp.MustCompile(`\bgit\s+push\b`),                                 // no outbound VCS pushes unattended
 	regexp.MustCompile(`\b(curl|wget)\b[^|]*\|\s*(sudo\s+)?(sh|bash)\b`), // pipe-to-shell
 }
 

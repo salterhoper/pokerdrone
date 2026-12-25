@@ -1,5 +1,6 @@
-package com.pocketautopilot.app.ui
+package com.pokerdrone.app.ui
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -7,6 +8,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.res.painterResource
+import com.pokerdrone.app.R
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -23,9 +27,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.text.KeyboardOptions
-import com.pocketautopilot.app.vm.AppViewModel
+import com.pokerdrone.app.vm.AppViewModel
 
-/** First screen: point the app at any Pocket Autopilot backend URL. */
+/** First screen: point the app at any PokerDrone backend URL. */
 @Composable
 fun ConnectScreen(vm: AppViewModel, onConnected: () -> Unit) {
     val saved by vm.serverUrl.collectAsState()
@@ -38,7 +42,9 @@ fun ConnectScreen(vm: AppViewModel, onConnected: () -> Unit) {
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Text("Pocket Autopilot", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.primary)
+        Image(painterResource(R.drawable.logo_pokerdrone), contentDescription = "PokerDrone", modifier = Modifier.size(96.dp))
+        Spacer(Modifier.height(12.dp))
+        Text("PokerDrone", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.primary)
         Spacer(Modifier.height(8.dp))
         Text("Connect to your backend server", style = MaterialTheme.typography.bodyMedium)
         Spacer(Modifier.height(24.dp))
